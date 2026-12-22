@@ -1,0 +1,38 @@
+name: Milestone 1 verification
+on: [push, pull_request]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test-only-db
+          POSTGRES_DB: mediloop
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://postgres:test-only-db@localhost:5432/mediloop
+      DEMO_PASSWORD: testing-only-password
+      TEST_URL: http://127.0.0.1:3005
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run db:seed
+      - run: npm run build
+      - run: |
+          npm start -- -H 127.0.0.1 -p 3005 &
+          for i in {1..30}; do curl -fsS "$TEST_URL/api/health" && break; sleep 2; done
+          node tests/integration.mjs
